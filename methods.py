@@ -10,6 +10,7 @@ def make_func(expr, variables):
     syms = [sp.Symbol(v) for v in variables]
     return sp.lambdify(syms if len(syms) > 1 else syms[0], expr, modules=["numpy"])
 
+#проверяет непрерывность двумя способами
 def check_continuity(expr, var, a, b, n=1000):
     sym = sp.Symbol(var)
     singularities = []
@@ -30,8 +31,9 @@ def check_continuity(expr, var, a, b, n=1000):
     finite = np.all(np.isfinite(y))
     jumps = []
     for i in range(len(y) - 1):
-        if np.isfinite(y[i]) and np.isfinite(y[i + 1]) and abs(y[i + 1] - y[i]) > 1e6:
-            jumps.append(x[i])
+        if np.isfinite(y[i]) and np.isfinite(y[i + 1]):
+            if abs(y[i + 1] - y[i]) > 1e4 or (y[i] * y[i + 1] < 0 and min(abs(y[i]), abs(y[i + 1])) > 100):
+                jumps.append(round((x[i] + x[i + 1]) / 2, 6))
     is_cont = finite and len(singularities) == 0 and len(jumps) == 0
     msg = []
     msg.append(f"Область: [{a}, {b}]")
@@ -40,21 +42,38 @@ def check_continuity(expr, var, a, b, n=1000):
     msg.append(f"Функция непрерывна на отрезке: {'ДА' if is_cont else 'НЕТ'}")
     return is_cont, "\n".join(msg), singularities
 
+#разбивает отрезок сеткой и ищет интервалы
 def localize_roots(expr, var, a, b, n=1000):
     f = make_func(expr, [var])
     x = np.linspace(a, b, n)
     y = f(x)
+    singularities = []
+    try:
+        sym = sp.Symbol(var)
+        sing = sp.calculus.util.singularities(expr, sym)
+        for s in sing:
+            try:
+                val = complex(s.evalf())
+                if abs(val.imag) < 1e-9 and a <= val.real <= b:
+                    singularities.append(val.real)
+            except Exception:
+                pass
+    except Exception:
+        pass
     intervals = []
     for i in range(len(x) - 1):
         if np.isfinite(y[i]) and np.isfinite(y[i + 1]):
             if y[i] == 0:
                 intervals.append((x[i], x[i]))
             elif y[i] * y[i + 1] < 0:
+                if any(x[i] <= s <= x[i + 1] for s in singularities):
+                    continue
                 intervals.append((x[i], x[i + 1]))
     if len(x) > 1 and y[-1] == 0:
         intervals.append((x[-1], x[-1]))
     return intervals
 
+#метод половинного деления
 def bisection_method(f, a, b, tol=1e-6, step=1.0, max_iter=1000):
     if f(a) * f(b) > 0:
         raise ValueError("На концах отрезка функция имеет одинаковые знаки")
@@ -79,6 +98,7 @@ def bisection_method(f, a, b, tol=1e-6, step=1.0, max_iter=1000):
     log.append(f"Достигнут лимит итераций: x = {c:.8f}")
     return c, "\n".join(log), [(a, b, c)]
 
+#проводит прямую через концы отрезка
 def chord_method(f, a, b, tol=1e-6, max_iter=1000):
     fa, fb = f(a), f(b)
     if fa * fb > 0:
@@ -105,6 +125,7 @@ def chord_method(f, a, b, tol=1e-6, max_iter=1000):
     log.append(f"Достигнут лимит итераций: x = {c:.8f}")
     return c, "\n".join(log), segments
 
+#метод касательных
 def newton_method(f, df, x0, tol=1e-6, max_iter=1000):
     x = x0
     log = []
@@ -127,6 +148,7 @@ def newton_method(f, df, x0, tol=1e-6, max_iter=1000):
     log.append(f"Достигнут лимит итераций: x = {x:.8f}")
     return x, "\n".join(log), tangents
 
+#три способа интерполяции по заданным точкам
 def lagrange_interpolation(x, y, x_new):
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -163,6 +185,7 @@ def spline_interpolation(x, y, x_new):
     cs = CubicSpline(x, y)
     return cs(x_new)
 
+#три вида экстраполяции за пределами исходных точек
 def linear_extrapolation(x, y, x_new):
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -190,6 +213,7 @@ def exponential_extrapolation(x, y, x_new):
     coeffs = np.polyfit(x, np.log(y), 1)
     return np.exp(np.polyval(coeffs, x_new))
 
+#символьное дифференцирование через sympy.diff
 def derivative_symbolic(expr, var):
     sym = sp.Symbol(var)
     return sp.diff(expr, sym)
